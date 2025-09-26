@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Wheel Spinner</title>
+  <style>
+    body { margin: 0; background: #111; overflow: hidden; font-family: Arial, sans-serif; }
+    #spinButton {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 10px 20px;
+      font-size: 18px;
+      cursor: pointer;
+    }
+    #editButton, #saveButton {
+      position: absolute;
+      top: 10px;
+      padding: 5px 10px;
+      cursor: pointer;
+    }
+    #editButton { right: 50px; }
+    #saveButton { right: 10px; }
+    #popup, #savesPopup {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: white;
+      padding: 20px;
+      border-radius: 8px;
+      display: none;
+      z-index: 10;
+      width: 300px;
+    }
+    #popup input, #savesPopup input { width: 100%; padding: 5px; margin: 5px 0; }
+    #popup button, #savesPopup button { margin-top: 10px; padding: 5px 10px; }
+    #savesList { max-height: 200px; overflow-y: auto; margin-top: 10px; }
+    .saveItem { display: flex; justify-content: space-between; margin: 3px 0; }
+    .saveItem span { flex: 1; }
+    .saveItem button { margin-left: 3px; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.150.1/build/three.min.js"></script>
+</head>
+<body>
+  <button id="spinButton">Spin the Wheel</button>
+  <button id="editButton">✏️</button>
+  <button id="saveButton">📁</button>
+
+  <!-- Edit Slot Popup -->
+  <div id="popup">
+    <label>Slot Number:</label>
+    <input type="number" id="slotNumber" min="1" />
+    <label>New Text:</label>
+    <input type="text" id="slotText" />
+    <button id="saveSlot">Save</button>
+    <button id="cancelPopup">Cancel</button>
+  </div>
+
+  <!-- Saves Popup -->
+  <div id="savesPopup">
+    <h3>Saved Wheels</h3>
+    <input type="text" id="saveName" placeholder="Enter name to save current wheel" />
+    <button id="saveCurrent">Save Current</button>
+    <div id="savesList"></div>
+    <button id="closeSaves">Close</button>
+  </div>
+
+  <script>
+    // --- Three.js setup ---
+    let scene = new THREE.Scene();
+    let camera = new THREE.PerspectiveCamera(45, window.innerWidth/window.innerHeight, 0.1, 1000);
+    let renderer = new THREE.WebGLRenderer({antialias:true});
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    // --- Wheel Data ---
+    let slices = JSON.parse(localStorage.getItem("wheelSlices")) || 
+      ["Yes","No","Maybe","Ask Again","Definitely","Unlikely","Soon","Never"];
+
+    let radius = 5;
+    let wheelGroup = new THREE.Group();
+    scene.add(wheelGroup);
+
+    // --- Create Wheel Function ---
+    function createWheel() {
+      while (wheelGroup.children.length > 0) wheelGroup.remove(wheelGroup.children[0]);
+      let sliceAngle = (2*Math.PI) / slices.length;
+
+      for (let i=0; i<slices.length; i++) {
+        // Slice geometry
+        let shape = new THREE.Shape();
+        shape.moveTo(0,0);
+        shape.arc(0,0,radius,i*sliceAngle,(i+1)*sliceAngle,false);
+        shape.lineTo(0,0);
+        let geometry = new THREE.ShapeGeometry(shape);
+
+        // Alternate colors
+        let color = (i%2===0) ? "red" : "blue";
+        let mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({color}));
+        wheelGroup.add(mesh);
+
+        // Text texture
+        let canvas = document.createElement("canvas");
+        canvas.width = 512; canvas.height = 512;
+        let ctx = canvas.getContext("2d");
+        ctx.font = "bold 52px Arial";
+        ctx.fillStyle = "white";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.strokeStyle = "black"; ctx.lineWidth = 6;
+        ctx.strokeText(slices[i], 256, 180);
+        ctx.fillText(slices[i], 256, 180);
+
+        ctx.font = "bold 32px Arial";
+        ctx.strokeText((i+1).toString(), 256, 300);
+        ctx.fillText((i+1).toString(), 256, 300);
+
+        let texture = new THREE.CanvasTexture(canvas);
+        let textPlane = new THREE.Mesh(
+          new THREE.PlaneGeometry(2.5,2.5),
+          new THREE.MeshBasicMaterial({map:texture,transparent:true})
+        );
+        let angle = i*sliceAngle + sliceAngle/2;
+        textPlane.position.set(Math.cos(angle)*3.2, Math.sin(angle)*3.2, 0.1);
+        textPlane.rotation.z = angle + Math.PI/2;
+        wheelGroup.add(textPlane);
+      }
+    }
+    createWheel();
+
+    // --- Yellow Pointer (right side, pointing left) ---
+    let pointerGeom = new THREE.ConeGeometry(0.3, 0.8, 32);
+    let pointerMat = new THREE.MeshBasicMaterial({color:0xffff00});
+    let pointer = new THREE.Mesh(pointerGeom, pointerMat);
+    pointer.rotation.z = Math.PI/2; // point left
+    pointer.position.x = radius + 0.7;
+    scene.add(pointer);
+
+    camera.position.z = 12;
+
+    // --- Spin Logic ---
+    let isSpinning=false, spinVelocity=0;
+    document.getElementById("spinButton").addEventListener("click",()=>{
+      if (!isSpinning) {
+        spinVelocity = (Math.random()*0.2)+0.25;
+        isSpinning = true;
+      }
+    });
+
+    function animate(){
+      requestAnimationFrame(animate);
+      if (isSpinning){
+        wheelGroup.rotation.z += spinVelocity;
+        spinVelocity *= 0.98;
+        if (spinVelocity<0.002){ isSpinning=false; spinVelocity=0; }
+      }
+      renderer.render(scene,camera);
+    }
+    animate();
+
+    // --- Edit Slot Popup ---
+    const popup = document.getElementById("popup");
+    document.getElementById("editButton").addEventListener("click",()=>{
+      popup.style.display="block";
+      document.getElementById("slotNumber").value="";
+      document.getElementById("slotText").value="";
+    });
+    document.getElementById("cancelPopup").addEventListener("click",()=>popup.style.display="none");
+    document.getElementById("saveSlot").addEventListener("click",()=>{
+      let num=parseInt(document.getElementById("slotNumber").value);
+      let txt=document.getElementById("slotText").value.trim();
+      if(!isNaN(num)&&num>=1&&num<=slices.length&&txt){
+        slices[num-1]=txt;
+        localStorage.setItem("wheelSlices",JSON.stringify(slices));
+        createWheel();
+      }
+      popup.style.display="none";
+    });
+
+    // --- Saves Manager ---
+    const savesPopup=document.getElementById("savesPopup");
+    const savesList=document.getElementById("savesList");
+    function refreshSaves(){
+      savesList.innerHTML="";
+      let saves=JSON.parse(localStorage.getItem("savedWheels")||"[]");
+      saves.forEach((save,i)=>{
+        let div=document.createElement("div");
+        div.className="saveItem";
+        let span=document.createElement("span");
+        span.textContent=save.name;
+        div.appendChild(span);
+
+        let loadBtn=document.createElement("button");
+        loadBtn.textContent="Load";
+        loadBtn.onclick=()=>{
+          slices=save.data;
+          localStorage.setItem("wheelSlices",JSON.stringify(slices));
+          createWheel();
+        };
+        div.appendChild(loadBtn);
+
+        let renameBtn=document.createElement("button");
+        renameBtn.textContent="Rename";
+        renameBtn.onclick=()=>{
+          let newName=prompt("Enter new name:",save.name);
+          if(newName){ saves[i].name=newName; localStorage.setItem("savedWheels",JSON.stringify(saves)); refreshSaves();}
+        };
+        div.appendChild(renameBtn);
+
+        let delBtn=document.createElement("button");
+        delBtn.textContent="Delete";
+        delBtn.onclick=()=>{
+          saves.splice(i,1);
+          localStorage.setItem("savedWheels",JSON.stringify(saves));
+          refreshSaves();
+        };
+        div.appendChild(delBtn);
+
+        savesList.appendChild(div);
+      });
+    }
+
+    document.getElementById("saveButton").addEventListener("click",()=>{
+      savesPopup.style.display="block";
+      refreshSaves();
+    });
+    document.getElementById("closeSaves").addEventListener("click",()=>savesPopup.style.display="none");
+    document.getElementById("saveCurrent").addEventListener("click",()=>{
+      let name=document.getElementById("saveName").value.trim();
+      if(name){
+        let saves=JSON.parse(localStorage.getItem("savedWheels")||"[]");
+        if(saves.length<58){
+          saves.push({name,data:[...slices]});
+          localStorage.setItem("savedWheels",JSON.stringify(saves));
+          document.getElementById("saveName").value="";
+          refreshSaves();
+        } else { alert("Max 58 wheels saved!"); }
+      }
+    });
+
+  </script>
+</body>
+</html>
